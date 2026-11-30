@@ -16,6 +16,11 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 
+def aligned_vocab(n_symbols: int, multiple: int = 64) -> int:
+    """Round symbol-table size up to a clean multiple (74 -> 128, matching PiVo and existing checkpoints)."""
+    return max(multiple, ((n_symbols + multiple - 1) // multiple) * multiple)
+
+
 @dataclass
 class Config:
     vocab: int = 128
@@ -63,8 +68,12 @@ def local_attention(q, k, v, valid, window, p):
     ok = two(F.pad(valid, (0, pad)).view(B, n, window)[..., None]).squeeze(-1)  # (B, n, 2W) key frames that exist
     i, j = torch.arange(window, device=q.device)[:, None], torch.arange(2 * window, device=q.device)
     mask = (j > i) & (j <= i + window) & ok[:, :, None, None, :]  # key in (t - window, t]
+    has_key = mask.any(-1, keepdim=True)
+    # Guard all-False rows (padded blocks) with a diagonal self-key so FlashAttention/ONNX never produce NaN.
+    safe_mask = mask | (~has_key & (j == i + window))
     y = F.scaled_dot_product_attention(*(x.reshape(B * n, *x.shape[2:]) for x in (q, k, v)),
-                                       attn_mask=mask.reshape(B * n, 1, window, 2 * window), dropout_p=p)
+                                       attn_mask=safe_mask.reshape(B * n, 1, window, 2 * window), dropout_p=p)
+    y = torch.where(has_key.reshape(B * n, 1, window, 1), y, y.new_zeros(()))
     return y.reshape(B, n, H, window, D).transpose(1, 2).reshape(B, H, n * window, D)[:, :, :T]
 
 
@@ -176,20 +185,24 @@ class Kuyil(nn.Module):
         valid = t[None] < frames[:, None]
         x = (ex + self.phase_projection(ph)) * valid[..., None]
         for b in self.decoder:
-            x = b(x, valid)
+            x = b(x, valid) * valid[..., None]
         return self.feature_head(self.feature_norm(x)), valid
 
     @torch.no_grad()
     def synthesize(self, tokens, voice):
-        """One utterance: token ids (N,) and a voice id -> FARGAN features (F, 20), PiVo's inference rules."""
+        """One utterance: token ids (N,) and a voice id -> FARGAN features (F, 20), matching pack.py margins."""
         self.eval()
-        if tokens.numel() == 0:
+        if tokens.numel() == 0 or not bool((tokens >= 3).any()):
             return self.feature_mean.new_zeros(0, self.c.feature_dim)
         enc, logd, _ = self.encode(tokens[None], torch.tensor([voice], device=tokens.device),
                                    torch.tensor([len(tokens)], device=tokens.device))
         d = torch.expm1(logd[0]).round().clamp(0, self.c.max_token_frames).long()
         d[tokens >= 10] = d[tokens >= 10].clamp(min=1)  # every spoken phone gets a frame (ids 0-9 are special)
-        d[tokens < 3] = 0  # PAD, BOS, EOS
+        d[tokens == 0] = 0  # PAD gets 0; BOS (1) keeps predicted lead frames (pack.py gives up to 3)
+        if tokens.numel() >= 2:
+            # Match pack.py: EOS (2) gets 0 when preceded by final punctuation (ids 4-9), else its predicted tail.
+            eos_after_punct = (tokens[1:] == 2) & (tokens[:-1] >= 4) & (tokens[:-1] < 10)
+            d[1:][eos_after_punct] = 0
         if int(d.sum()) == 0:
             return self.feature_mean.new_zeros(0, self.c.feature_dim)
         feats, _ = self.decode(enc, d[None])

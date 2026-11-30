@@ -77,10 +77,12 @@ PiVo's model is rebuilt from its report and its checkpoint's tensor shapes. At P
 
 1. `uv run python prepare.py data/indictts_ta data/indictts` makes 16 kHz audio, features and phones
    (about 4 min).
-2. Align with Montreal Forced Aligner 3.4.3, the version PiVo used, trained on our phone set
+2. Align with Montreal Forced Aligner 3.4.3, the version PiVo used, fit ONLY on `corpus_train` so val/test
+   acoustics never leak into the aligner, then align `corpus_eval` with that trained acoustic model
    (about 40 min with 8 jobs):
    ```bash
-   PATH=/opt/anaconda3/envs/mfa/bin:$PATH MFA_ROOT_DIR=$PWD/data/mfa_root mfa train data/indictts/corpus data/indictts/dictionary.txt data/indictts/mfa_model.zip --config_path mfa_train.yaml --output_directory data/indictts/aligned -j 8 --clean
+   PATH=/opt/anaconda3/envs/mfa/bin:$PATH MFA_ROOT_DIR=$PWD/data/mfa_root mfa train data/indictts/corpus_train data/indictts/dictionary.txt data/indictts/mfa_model.zip --config_path mfa_train.yaml --output_directory data/indictts/aligned/train -j 8 --clean
+   PATH=/opt/anaconda3/envs/mfa/bin:$PATH MFA_ROOT_DIR=$PWD/data/mfa_root mfa align data/indictts/corpus_eval data/indictts/dictionary.txt data/indictts/mfa_model.zip data/indictts/aligned/eval -j 8 --clean
    ```
 3. `uv run python pack.py data/indictts data/indictts.pt` makes one training file (351 MB).
 

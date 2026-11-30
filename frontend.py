@@ -46,15 +46,22 @@ _cmu = None
 
 
 def read_number(s):
-    """Digits as spoken Tamil (the agent's reader, uraikal.numbers); phone numbers and leading zeros digit by digit."""
-    s = s.replace(",", "")
-    whole = s.partition(".")[0]
-    if len(whole) >= 7 or (len(whole) > 1 and whole[0] == "0"):
-        return " ".join(UNITS[int(d)] if d.isdigit() else "புள்ளி" for d in s)
-    return to_words(float(s) if "." in s else int(s))
+    """Digits as spoken Tamil (the agent's reader, uraikal.numbers); unformatted long strings and leading zeros digit by digit."""
+    neg = s[:1] in ("-", "−")
+    body = s[1:] if neg else s
+    has_comma = "," in body
+    clean = body.replace(",", "")
+    whole, dot, frac = clean.partition(".")
+    if (not has_comma and len(whole) >= 7) or (len(whole) > 1 and whole[0] == "0") or int(whole) >= 10**10:
+        spoken = " ".join(UNITS[int(d)] if d.isdigit() else "புள்ளி" for d in clean)
+    else:
+        spoken = to_words(int(whole))
+        if dot and frac:
+            spoken += " புள்ளி " + " ".join(UNITS[int(d)] for d in frac)
+    return f"மைனஸ் {spoken}" if neg else spoken
 
 
-def tamil_word(w, stats=None):
+def tamil_word(w, stats=None, prefix=None):
     segs = []  # (phone, is_vowel)
     i = 0
     while i < len(w):
@@ -76,12 +83,12 @@ def tamil_word(w, stats=None):
             stats["unknown_chars"] += 1
         i += 1
 
-    nvowels = sum(v for _, v in segs)
+    nvowels = sum(v for _, v in segs) + (sum(p in VOWELS for p in prefix) if prefix else 0)
     out, skip = [], False
     for j, (p, is_vowel) in enumerate(segs):
         if skip:
             skip = False; continue
-        prev = out[-1] if out else None
+        prev = out[-1] if out else (prefix[-1] if prefix else None)
         nxt = segs[j + 1] if j + 1 < len(segs) else None
         if is_vowel:
             out.append("ux" if p == "u" and nxt is None and nvowels > 1 else p)
@@ -125,15 +132,18 @@ def english_word(w, stats=None):
     return [p for a in arpa for p in ARPA[a.rstrip("012")]]
 
 
-TOKEN = re.compile(r"(?P<num>\d[\d,]*(?:\.\d+)?)|(?P<ta>[஀-௿]+)|(?P<en>[A-Za-z]+(?:'[A-Za-z]+)?)"
-                   r"|(?P<sp>\s+)|(?P<p>[.,?!;:।])|(?P<cur>₹)|(?P<pct>%)|(?P<other>.)")
+TOKEN = re.compile(
+    r"(?P<num>(?:(?<![\w\u0B80-\u0BFF])[-−])?\d+(?:,\d+)*(?:\.\d+)?)"
+    r"|(?P<ta>[஀-௿]+)|(?P<en>[A-Za-z]+(?:'[A-Za-z]+)?)"
+    r"|(?P<sp>\s+)|(?P<p>[.,?!;:।])|(?P<cur>₹)|(?P<pct>%)|(?P<other>.)"
+)
 
 
 def words(text, stats=None):
     """Text as a list of words (each a list of phones) and break tokens (<space> or punctuation)."""
     text = unicodedata.normalize("NFC", text).replace("‌", "").replace("‍", "")
     text = text.translate({0x0BE6 + d: str(d) for d in range(10)})  # Tamil digits
-    out, money = [], False
+    out, money, attach = [], False, False
 
     def space():
         if out and isinstance(out[-1], list):
@@ -144,35 +154,67 @@ def words(text, stats=None):
         if kind == "num":
             spoken = read_number(s).split() + (["ரூபாய்"] if money else [])
             money = False
-            for k, w in enumerate(spoken):
-                if k:
+            added = False
+            for w in spoken:
+                phones = tamil_word(w, stats)
+                if not phones:
+                    continue
+                if added:
                     out.append("<space>")
-                out.append(tamil_word(w, stats))
+                out.append(phones)
+                added = True
+            attach = added
             if stats is not None:
                 stats["numbers"] += 1
         elif kind == "ta":
-            out.append(tamil_word(s, stats))
-            if stats is not None:
-                stats["tamil_words"] += 1
+            money = False
+            if attach and out and isinstance(out[-1], list):
+                prefix = out[-1][:-1] + ["u"] if out[-1][-1] == "ux" else out[-1]
+                phones = tamil_word(s, stats, prefix=prefix)
+                if phones:
+                    out[-1] = prefix + phones
+                    if stats is not None:
+                        stats["tamil_words"] += 1
+            else:
+                phones = tamil_word(s, stats)
+                if phones:
+                    out.append(phones)
+                    attach = True
+                    if stats is not None:
+                        stats["tamil_words"] += 1
         elif kind == "en":
-            out.append(english_word(s, stats))
-            if stats is not None:
-                stats["latin_words"] += 1
+            money = False
+            phones = english_word(s, stats)
+            if phones:
+                out.append(phones)
+                attach = True
+                if stats is not None:
+                    stats["latin_words"] += 1
         elif kind == "sp":
+            attach = False
             space()
         elif kind == "p":
+            money = False
+            attach = False
             if out and out[-1] == "<space>":
                 out.pop()
             out.append("." if s == "।" else s)
         elif kind == "cur":
             money = True
+            attach = False
         elif kind == "pct":
+            money = False
             space(); out.append(tamil_word("சதவீதம்", stats))
-        elif s != "-" and stats is not None:
-            stats["unknown_chars"] += 1
+            attach = True
+        else:
+            money = False
+            if s != "-":
+                attach = False
+                if stats is not None:
+                    stats["unknown_chars"] += 1
     while out and out[-1] == "<space>":
         out.pop()
-    return [w for w in out if w != []]
+    return out
 
 
 def phonemize(text, stats=None):

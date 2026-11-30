@@ -87,6 +87,10 @@ if __name__ == "__main__":
                 wav = (out / "kuyil" / f"{r['id']}.wav").resolve()
                 sf.write(wav, y, 16000, subtype="PCM_16")
                 mk.write(f"{r['id']}\t{wav}\t{r['text']}\n")
-                mo.write(f"{r['id']}\t{(data / 'corpus' / corpus_dir(voice, r['id']) / (r['id'] + '.wav')).resolve()}\t{r['text']}\n")
+                rel = Path(corpus_dir(voice, r["id"])) / f"{r['id']}.wav"
+                orig_wav = data / "corpus_eval" / rel
+                if not orig_wav.exists():
+                    orig_wav = data / "corpus" / rel
+                mo.write(f"{r['id']}\t{orig_wav.resolve()}\t{r['text']}\n")
         rtf = f"{secs / audio:.3f}" if audio > 0 else "n/a"
         print(f"{audio:.0f} s of test audio in {secs:.0f} s: real-time factor {rtf} (one CPU thread)")
