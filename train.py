@@ -73,7 +73,7 @@ if __name__ == "__main__":
 
     random.seed(a.seed); torch.manual_seed(a.seed)
     device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
-    pack = torch.load(a.pack, weights_only=False)
+    pack = torch.load(a.pack, weights_only=True)
     train = [u for u in pack["utterances"] if u["split"] == "train" and len(u["features"]) <= a.max_frames]
     val = [u for u in pack["utterances"] if u["split"] == "val"]
     cfg = Config(voices=len(pack["voices"]), **{k: getattr(a, k) for k in vars(Config()) if hasattr(a, k)})

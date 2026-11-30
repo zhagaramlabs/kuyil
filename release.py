@@ -161,7 +161,7 @@ impersonate anyone, and say that the speech is synthetic where it matters.
 def release(size):
     s = SIZES[size]
     run, out = Path("data/runs") / s["run"], Path("release") / f"kuyil-{size}"
-    ck = torch.load(run / "best.pt", map_location="cpu", weights_only=False)
+    ck = torch.load(run / "best.pt", map_location="cpu", weights_only=True)
     hours = json.loads((run / "log.jsonl").read_text().splitlines()[-1])["seconds"] / 3600
     shutil.rmtree(out, ignore_errors=True)
     (out / "pivo/onnx").mkdir(parents=True); (out / "pivo/LICENSES").mkdir(); (out / "samples").mkdir()

@@ -52,6 +52,8 @@ def periods(f):
 
 def vocode(f, cond_net, step):
     """PiVo's runtime loop: frame k is conditioned on frames k-1, k, k+1 (edges repeated) and gives 4 x 40 samples."""
+    if len(f) == 0:
+        return np.zeros(0, dtype=np.float32)
     ctx = np.concatenate([f[:1], f, f[-1:]])[None].astype(np.float32)
     p = periods(ctx)
     cond = cond_net.run(None, {"features": ctx, "periods": p})[0][0]

@@ -161,7 +161,11 @@ class Kuyil(nn.Module):
         """encoded (B, N, W), integer durations (B, N) -> normalized features (B, F, 20) and frame mask."""
         ends = durations.cumsum(1)
         frames = ends[:, -1]
-        t = torch.arange(int(frames.max()), device=encoded.device)
+        max_frames = int(frames.max()) if frames.numel() else 0
+        if max_frames == 0:
+            return (encoded.new_zeros(encoded.shape[0], 0, self.c.feature_dim),
+                    torch.zeros(encoded.shape[0], 0, dtype=torch.bool, device=encoded.device))
+        t = torch.arange(max_frames, device=encoded.device)
         idx = torch.searchsorted(ends, t.expand(len(ends), -1).contiguous(), right=True).clamp(max=ends.shape[1] - 1)
         ex = torch.gather(encoded, 1, idx[..., None].expand(-1, -1, encoded.shape[-1]))  # each frame's token
         count = torch.gather(durations, 1, idx).float().clamp(min=1)
@@ -179,11 +183,15 @@ class Kuyil(nn.Module):
     def synthesize(self, tokens, voice):
         """One utterance: token ids (N,) and a voice id -> FARGAN features (F, 20), PiVo's inference rules."""
         self.eval()
+        if tokens.numel() == 0:
+            return self.feature_mean.new_zeros(0, self.c.feature_dim)
         enc, logd, _ = self.encode(tokens[None], torch.tensor([voice], device=tokens.device),
                                    torch.tensor([len(tokens)], device=tokens.device))
         d = torch.expm1(logd[0]).round().clamp(0, self.c.max_token_frames).long()
         d[tokens >= 10] = d[tokens >= 10].clamp(min=1)  # every spoken phone gets a frame (ids 0-9 are special)
         d[tokens < 3] = 0  # PAD, BOS, EOS
+        if int(d.sum()) == 0:
+            return self.feature_mean.new_zeros(0, self.c.feature_dim)
         feats, _ = self.decode(enc, d[None])
         return feats[0] * self.feature_std + self.feature_mean
 

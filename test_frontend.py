@@ -43,3 +43,8 @@ def test_numbers_use_the_agents_reader():
 def test_every_phone_is_a_symbol():
     text = "அஆஇஈஉஊஎஏஐஒஓஔ கஙசஞடணதநபமயரலவழளறன ஜஷஸஹ க்ஷ meeting zoo thing 12345 ₹10 50%"
     assert set(phonemize(text)) <= set(SYMBOLS)
+
+
+@pytest.mark.parametrize("text", ["", "   ", "😀"])
+def test_empty_and_emoji_phonemize_to_empty(text):
+    assert phonemize(text) == []
