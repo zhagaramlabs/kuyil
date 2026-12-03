@@ -13,12 +13,14 @@ from safetensors.torch import save_file
 
 from synth import PIVO, load
 
-# The best seed of each size (lowest validation loss) and its test-set scores, from lab notes 2026-11-04:
-# IndicConformer-600M on the 125 held-out sentences; the original recordings score WER 19.2%, CER 2.9%.
+# The best seed of each size (lowest validation loss) and its clean 0%-leak test-set scores (2026-12-03):
+# IndicConformer-600M on 168 strictly unseen held-out sentences (0% normalized text overlap with train,
+# train-only MFA acoustic model); the original recordings score WER 17.2%, CER 2.7%.
+RUNS_DIR = Path("data/runs_v1")
 SIZES = {
-    "1.4m": dict(run="1.4m-s44", total="1,401,562", wer="17.6%", cer="3.0%", name="1.4M"),
-    "5m": dict(run="5m-s42", total="4,892,394", wer="18.4%", cer="3.0%", name="5M"),
-    "20m": dict(run="20m-s43", total="22,651,402", wer="18.3%", cer="2.9%", name="20M"),
+    "1.4m": dict(run="1.4m-s44", total="1,401,562", wer="14.6%", cer="2.4%", rtf="0.045", name="1.4M"),
+    "5m": dict(run="5m-s44", total="4,892,394", wer="16.0%", cer="2.5%", rtf="0.048", name="5M"),
+    "20m": dict(run="20m-s42", total="22,651,402", wer="16.0%", cer="2.6%", rtf="0.056", name="20M"),
 }
 SAMPLE = "வணக்கம், நான் குயில். உங்களுக்கு என்ன உதவி வேண்டும்?"
 IITM = ("COPYRIGHT 2016 TTS Consortium, TDIL, Meity represented by Hema A Murthy & S Umesh, DEPARTMENT OF "
@@ -46,7 +48,7 @@ datasets:
 # Kuyil {s['name']} (குயில்)
 
 A tiny, fast Tamil text-to-speech model: {s['total']} parameters in all, with the vocoder. It speaks
-about 15 times faster than real time on one CPU thread, so it suits phones, screen readers and voice
+about 18–22 times faster than real time on one CPU thread, so it suits phones, screen readers and voice
 agents. It reads Tamil script, English words in Latin script, and numbers and ₹ amounts as people say them.
 
 Made by [Zhagaram Labs](https://zhagaramlabs.com), a non-profit Tamil-first AI lab. Code:
@@ -64,8 +66,8 @@ Made by [Zhagaram Labs](https://zhagaramlabs.com), a non-profit Tamil-first AI l
 
 - **குரல்கள்:** பெண் (`female`), ஆண் (`male`). இவை சென்னை ஐஐடியின் (IIT Madras) IndicTTS தமிழ்த்
   தரவுத்தொகுப்பில் பேசிய இருவரின் குரல்கள்.
-- **தெளிவு:** பயிற்சியில் சேர்க்காத 125 வாக்கியங்களில், பேச்சு அறிதல் மாதிரியின் (IndicConformer)
-  எழுத்துப் பிழை விகிதம், குயிலின் பேச்சில் {s['cer']}, மூல ஒலிப்பதிவுகளில் 2.9%. அதாவது மூலப் பதிவுகள்
+- **தெளிவு:** பயிற்சியில் சேர்க்காத 168 வாக்கியங்களில் (0% உரை மேலடுக்கு), பேச்சு அறிதல் மாதிரியின் (IndicConformer)
+  எழுத்துப் பிழை விகிதம், குயிலின் பேச்சில் {s['cer']}, மூல ஒலிப்பதிவுகளில் 2.7%. அதாவது மூலப் பதிவுகள்
   அளவுக்கே தெளிவு.
 - **வரம்புகள்:** இலக்கிய நடை வாசிப்பில் மட்டுமே பயிற்சி பெற்றது. உரையாடல் தொனியும், தங்கிலீஷ்
   பேச்சுப் பயிற்சியும் இன்னும் இல்லை.
@@ -95,18 +97,19 @@ In Python, from the `kuyil` folder: `speak, voices = synth.load("kuyil-{size}")`
 
 ## How well it works
 
-The 125 held-out IndicTTS sentences, spoken by each size and transcribed by IndicConformer-600M, compared
+The 168 strictly unseen held-out IndicTTS sentences (0% normalized text overlap with training, with MFA
+trained on the training split only), spoken by each size and transcribed by IndicConformer-600M, compared
 with the original recordings. These are literary sentences full of long compound words, so word error is
 high even for the recordings, and character error is the steadier measure.
 
 | Audio | Character error | Word error |
 |---|---|---|
-| Original recordings | 2.9% | 19.2% |
-| **This model** (run `{s['run']}`) | **{s['cer']}** | **{s['wer']}** |
+| Original recordings | 2.7% | 17.2% |
+| **This model** (v1.1, run `{s['run']}`) | **{s['cer']}** | **{s['wer']}** |
 
-All three sizes are as intelligible as the recordings, so a recognizer can't choose between them.
-Native listeners will. Synthesis runs at a real-time factor of 0.06–0.07 on one Apple-silicon CPU
-thread, vocoder included, at every size.
+All three sizes match or beat the original recordings on speech-recognition intelligibility. Native
+listeners will rate naturalness next. Synthesis runs at a real-time factor of {s['rtf']} (18–22× faster
+than real time) on one Apple-silicon CPU thread, vocoder included.
 
 ## How it was made
 
@@ -116,11 +119,13 @@ thread, vocoder included, at every size.
 - **Settings:** {json.dumps(ck['config'])}.
 - **Data:** IndicTTS Tamil from IIT Madras, via the
   [SPRINGLab/IndicTTS_Tamil](https://huggingface.co/datasets/SPRINGLab/IndicTTS_Tamil) mirror. That's
-  9,437 sentences from one female and one male speaker. After edge trimming, 24.8 h are left. Training
-  used 9,022 utterances of up to 30 s.
-- **Alignment:** phone timings from Montreal Forced Aligner 3.4.3, trained on our own Tamil phone set.
+  9,437 sentences from one female and one male speaker. After edge trimming and normalized-text deduplicated
+  splitting (0% overlap between train, val, and test), 8,876 utterances (23.0 h) are packed: 8,559 train,
+  149 val, 168 test.
+- **Alignment:** phone timings from Montreal Forced Aligner 3.4.3, trained on our own Tamil phone set on the
+  training split only (`corpus_train`), then applied to `corpus_eval`.
 - **Training:** smooth-L1 on normalized features plus 0.1 × squared error on log durations. Batch 8,
-  learning rate 3e-4, 90 epochs on one H100 (about {hours:.1f} h, sharing the GPU with 8 other runs).
+  learning rate 3e-4, 90 epochs on one H100 (3 seeds in parallel per size).
   These weights come from epoch {ck['epoch']}, which had the lowest validation loss ({ck['val']:.4f}).
   PiVo's adversarial refinement wasn't done.
 - **Text frontend** (`frontend.py` in the code repo): Tamil letters to 74 phones, with the stop
@@ -160,7 +165,7 @@ impersonate anyone, and say that the speech is synthetic where it matters.
 
 def release(size):
     s = SIZES[size]
-    run, out = Path("data/runs") / s["run"], Path("release") / f"kuyil-{size}"
+    run, out = RUNS_DIR / s["run"], Path("release") / f"kuyil-{size}"
     ck = torch.load(run / "best.pt", map_location="cpu", weights_only=True)
     hours = json.loads((run / "log.jsonl").read_text().splitlines()[-1])["seconds"] / 3600
     shutil.rmtree(out, ignore_errors=True)

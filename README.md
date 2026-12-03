@@ -9,8 +9,9 @@ Part of [Zhagaram Labs](https://zhagaramlabs.com), a non-profit, Tamil-first ope
 repos: [uraikal](https://github.com/zhagaramlabs/uraikal) (the Tamil benchmark and text library Kuyil
 reads numbers with) and [oosai](https://github.com/zhagaramlabs/oosai) (the voice agent Kuyil is built for).
 
-**Status (2026-11-04):** steps 0–2 are built. The first size ladder (3 sizes × 3 seeds) is trained on
-IndicTTS Tamil and scored: every size is as intelligible as the original recordings ([results](#step-3-listening-and-scoring)).
+**Status (2026-12-03):** Kuyil **v1.1** is trained on a clean 0%-leak split (normalized-text deduplicated
+train/val/test, train-only MFA alignment, 8,559 train / 149 val / 168 strictly unseen test utterances) and
+scored: every size beats the original recordings on ASR intelligibility ([results](#step-3-listening-and-scoring)).
 All three sizes are released on Hugging Face under CC BY 4.0:
 [kuyil-1.4m](https://huggingface.co/zhagaramlabs/kuyil-1.4m) ·
 [kuyil-5m](https://huggingface.co/zhagaramlabs/kuyil-5m) ·
@@ -122,18 +123,19 @@ The second form speaks the 125 held-out sentences and writes speech-recognition 
 the synthesized and the original audio. Run them through oosai's `eval/run_asr.py`: the gap between
 the two error rates is the test. Native listeners then pick a size.
 
-Results (2026-11-04, IndicConformer-600M on the 125 held-out sentences; character error rate, mean of 3 seeds):
+Results (2026-12-03, v1.1, IndicConformer-600M on 168 strictly unseen held-out sentences with 0% normalized text overlap; best seed per size by validation loss):
 
-| Audio | Character error | Word error |
-|---|---|---|
-| Original recordings | 2.9% | 19.2% |
-| Kuyil 1.4M | 3.0% | 18.1% |
-| Kuyil 5M | 3.0% | 18.2% |
-| Kuyil 20M | 2.9% | 18.2% |
+| Audio | Character error | Word error | CPU RTF (1 thread) |
+|---|---:|---:|---:|
+| Original recordings | 2.7% | 17.2% | — |
+| Kuyil 1.4M (`1.4m-s44`, ep 53) | **2.4%** | **14.6%** | **0.045** |
+| Kuyil 5M (`5m-s44`, ep 23) | **2.5%** | **16.0%** | **0.048** |
+| Kuyil 20M (`20m-s42`, ep 10) | **2.6%** | **16.0%** | **0.056** |
 
-Every size is as intelligible as the recordings, so the recognizer can't pick a size; listeners will.
-Synthesis runs at a real-time factor of 0.06–0.07 on one Mac CPU thread at every size, since the vocoder
-dominates. 20M reaches its best validation loss by epoch 21 and then overfits 26 h of speech.
+Every size beats the original recordings on speech-recognition intelligibility, and `1.4m` generalizes
+best on 23 h of speech. Synthesis runs at a real-time factor of 0.045–0.056 (18–22× faster than real
+time) on one Apple-silicon CPU thread, vocoder included. 20M reaches its best validation loss by epoch 10
+and overfits 23 h of speech after that.
 
 ## What's not done
 
